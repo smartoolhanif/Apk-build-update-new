@@ -51,9 +51,9 @@ fs.writeFileSync('app/www/index.html', html);
 const ext = [...html.matchAll(/<(?:script|link)[^>]+(?:src|href)="(https?:\/\/[^"]+)"/gi)].map((m) => m[1]);
 if (ext.length) console.log('::warning::The game loads files from the internet (needs internet on the phone):\n' + ext.join('\n'));
 
-// 4. Capacitor project
+// 4. Capacitor project (AdMob uses direct Legacy play-services-ads SDK in :app, not @capacitor-community/admob v9 Next-Gen SDK)
 const pkg = { name: 'game-app', private: true, version: '1.0.0', dependencies: {
-  '@capacitor/core': '^9.1.0', '@capacitor/android': '^9.1.0', '@capacitor/app': '^9.0.2', '@capacitor-community/admob': '^9.0.0' },
+  '@capacitor/core': '^9.1.0', '@capacitor/android': '^9.1.0', '@capacitor/app': '^9.0.2' },
   devDependencies: { '@capacitor/cli': '^9.1.0', '@capacitor/assets': '^4.0.0' } };
 fs.writeFileSync('app/package.json', JSON.stringify(pkg, null, 2));
 fs.writeFileSync('app/capacitor.config.json', JSON.stringify({ appId: app.packageId, appName: app.appName, webDir: 'www', loggingBehavior: 'production',
@@ -137,15 +137,18 @@ const appMeta = [
 mf = mf.replace(/<application([^>]*)>/, `<application$1>\n        ${appMeta.join('\n        ')}`);
 fs.writeFileSync(`${A}/src/main/AndroidManifest.xml`, mf);
 
-// 6f. Update project-level Gradle (add Google Services plugin classpath)
+// 6f. Update project-level Gradle (ensure google() repo and Google Services plugin classpath)
 let rootGr = fs.readFileSync('app/android/build.gradle', 'utf8');
 if (!rootGr.includes('com.google.gms:google-services')) {
   rootGr = rootGr.replace(
     /(classpath\s+['"]com\.android\.tools\.build:gradle:[^'"]+['"])/,
     `$1\n        classpath 'com.google.gms:google-services:4.4.2'`
   );
-  fs.writeFileSync('app/android/build.gradle', rootGr);
 }
+if (!/allprojects\s*\{[\s\S]*?google\s*\(\s*\)/.test(rootGr)) {
+  rootGr = rootGr.replace(/allprojects\s*\{\s*repositories\s*\{/, `allprojects {\n    repositories {\n        google()`);
+}
+fs.writeFileSync('app/android/build.gradle', rootGr);
 
 // 6g. Update app-level Gradle (version, signing, buildConfig, Firebase BoM + Messaging, Custom Tabs, Google Services plugin)
 let gr = fs.readFileSync(`${A}/build.gradle`, 'utf8');
@@ -172,8 +175,12 @@ if (!/buildConfig\s+true/.test(gr)) {
   }
 }
 
-// Add Firebase Messaging (via BoM), AndroidX Browser (Chrome Custom Tabs), and Unity Ads 4.18.1; keep all existing deps
+// Add Legacy Google Mobile Ads SDK (for AdMobAdapter.java), Firebase Messaging (via BoM), AndroidX Browser (Custom Tabs), and Unity Ads 4.18.1
+// Uses 25.5.0 instead of 25.6.0 because 25.6.0 requires Kotlin 2.3.0+, while Capacitor 9 / AGP 9 ships built-in Kotlin 2.2.x.
 const extraDeps = [];
+if (!gr.includes('com.google.android.gms:play-services-ads')) {
+  extraDeps.push(`    implementation 'com.google.android.gms:play-services-ads:25.5.0'`);
+}
 if (!gr.includes('com.google.firebase:firebase-bom')) {
   extraDeps.push(`    implementation platform('com.google.firebase:firebase-bom:33.7.0')`);
 }
